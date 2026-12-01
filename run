@@ -20,7 +20,10 @@ rm -rf "$build"; mkdir -p "$build"
 
 if ls "$dir"/*.java >/dev/null 2>&1; then
   javac --release "$JAVA_RELEASE" -encoding UTF-8 -d "$build" "$dir"/*.java || { echo "COMPILE ERROR"; exit 1; }
-  exec_cmd=(java -cp "$build" Main)
+  # BOJ runs Java with a 512 MB stack; match it so deep recursion behaves the same locally.
+  java_opts=()
+  [[ "$platform" == boj ]] && java_opts=(-Xss512m)
+  exec_cmd=(java ${java_opts[@]+"${java_opts[@]}"} -cp "$build" Main)
 else
   echo "no supported source in $dir" >&2; exit 1
 fi

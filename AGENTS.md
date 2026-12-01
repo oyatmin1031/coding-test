@@ -67,6 +67,8 @@ git commit -m "note: [BOJ 1000] A+B"
 - `workspace/` is git-ignored scratch space.
 - The Java language level is 11 (`JAVA_RELEASE` in `run`), to match the judges. Newer syntax
   fails locally on purpose.
+- `./run boj` uses `-Xss512m`, like the BOJ judge, so deep recursion behaves the same locally.
+  `./run prg` keeps the default stack.
 - Local commit prefixes: `note:` for notes, `chore:` for infrastructure. BaekjoonHub commits
   use `[Tier] Title: ...`.
 - `INDEX.md` is generated. Do not edit it by hand.
