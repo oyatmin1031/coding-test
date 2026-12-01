@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Usage: ./note <boj|prg> <problem-id>
+# After BaekjoonHub has pushed the submission (and you have pulled),
+# creates NOTE.md in the BaekjoonHub problem folder and moves in workspace memo.md.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+platform="${1:-}"; id="${2:-}"
+if [[ -z "$platform" || -z "$id" ]]; then
+  echo "usage: ./note <boj|prg> <problem-id>" >&2; exit 1
+fi
+case "$platform" in
+  boj) root="백준" ;;
+  prg) root="프로그래머스" ;;
+  *) echo "platform must be boj or prg" >&2; exit 1 ;;
+esac
+
+match=""
+for d in "$root"/*/"$id. "*/; do
+  [[ -d "$d" ]] && { match="${d%/}"; break; }
+done
+if [[ -z "$match" ]]; then
+  echo "no BaekjoonHub folder for $platform $id. Submitted and ran 'git pull --rebase'?" >&2; exit 1
+fi
+
+note="$match/NOTE.md"
+if [[ -e "$note" ]]; then echo "$note already exists"; exit 0; fi
+
+title=$(head -1 "$match/README.md" 2>/dev/null | sed -e 's/^# *//' -e 's/[[:space:]]*$//')
+[[ -n "$title" ]] || title="$id"
+review=$(date -v+7d +%F 2>/dev/null || date -d '+7 days' +%F)
+memo="workspace/$platform/$id/memo.md"
+
+TITLE="$title" REVIEW="$review" MEMO_FILE="$memo" python3 - templates/NOTE.md "$note" <<'PY'
+import os, sys, pathlib
+src, dst = sys.argv[1], sys.argv[2]
+memo_path = pathlib.Path(os.environ["MEMO_FILE"])
+memo = memo_path.read_text(encoding="utf-8").strip() if memo_path.exists() else ""
+text = pathlib.Path(src).read_text(encoding="utf-8")
+text = (text.replace("__TITLE__", os.environ["TITLE"])
+            .replace("__REVIEW__", os.environ["REVIEW"])
+            .replace("__MEMO__", memo))
+pathlib.Path(dst).write_text(text.rstrip() + "\n", encoding="utf-8")
+PY
+echo "created $note (review: $review)"

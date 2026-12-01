@@ -1,0 +1,14 @@
+// Mock-test mode for this repo: no AI completion, no Java language server.
+{
+  "disable_ai": true,
+  "features": {
+    "edit_prediction_provider": "none"
+  },
+  "show_completions_on_input": false,
+  "languages": {
+    "Java": {
+      "enable_language_server": false,
+      "show_completions_on_input": false
+    }
+  }
+}

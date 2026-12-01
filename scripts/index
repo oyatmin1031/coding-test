@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Generate INDEX.md from BaekjoonHub READMEs and personal NOTE.md frontmatter.
+
+Objective metadata (tier/level, algorithm tags) comes from BaekjoonHub's README.md.
+Subjective metadata (personal tags, review date) comes from NOTE.md frontmatter.
+"""
+import datetime
+import pathlib
+import re
+import urllib.parse
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PLATFORMS = {"백준": "BOJ", "프로그래머스": "PRG"}
+BOJ_TIERS = ["Bronze", "Silver", "Gold", "Platinum", "Diamond", "Ruby", "Unrated"]
+HEADING = re.compile(r"^#\s*\[(?P<grade>[^\]]+)\]\s*(?P<title>.*?)\s*-\s*(?P<id>\d+)\s*$")
+
+
+def section(text, name):
+    m = re.search(rf"^###\s*{name}\s*\n+(.*?)(?=\n###|\Z)", text, re.M | re.S)
+    return m.group(1).strip() if m else ""
+
+
+def frontmatter(path):
+    if not path.exists():
+        return None
+    text = path.read_text(encoding="utf-8")
+    m = re.match(r"^---\n(.*?)\n---", text, re.S)
+    data = {}
+    if m:
+        for line in m.group(1).splitlines():
+            if ":" in line:
+                k, v = line.split(":", 1)
+                data[k.strip()] = v.strip()
+    tags = [t.strip() for t in data.get("tags", "").strip("[]").split(",") if t.strip()]
+    review = None
+    try:
+        review = datetime.date.fromisoformat(data.get("review", ""))
+    except ValueError:
+        pass
+    return {"tags": tags, "review": review}
+
+
+def collect():
+    problems = []
+    for folder, short in PLATFORMS.items():
+        base = ROOT / folder
+        if not base.is_dir():
+            continue
+        for readme in sorted(base.glob("*/*/README.md")):
+            text = readme.read_text(encoding="utf-8")
+            m = HEADING.match(text.splitlines()[0]) if text else None
+            if not m:
+                continue
+            if short == "BOJ":
+                algos = section(text, "분류")
+            else:
+                algos = section(text, "구분").split(">")[-1]
+            note = frontmatter(readme.parent / "NOTE.md")
+            problems.append({
+                "platform": short,
+                "group": readme.parent.parent.name,
+                "grade": m["grade"],
+                "title": m["title"],
+                "id": m["id"],
+                "dir": readme.parent.relative_to(ROOT),
+                "algos": [a.strip() for a in algos.split(",") if a.strip()],
+                "note": note,
+            })
+    return problems
+
+
+def link(p, text=None):
+    url = urllib.parse.quote(p["dir"].as_posix())
+    label = text or f"{p['platform']} {p['id']} {p['title']}"
+    return f"[{label}]({url})"
+
+
+def note_link(p):
+    if not p["note"]:
+        return "—"
+    return f"[노트]({urllib.parse.quote((p['dir'] / 'NOTE.md').as_posix())})"
+
+
+def group_order(p):
+    g = p["group"]
+    if p["platform"] == "BOJ":
+        return (0, BOJ_TIERS.index(g) if g in BOJ_TIERS else 99, p["grade"])
+    return (1, g, p["grade"])
+
+
+def main():
+    today = datetime.date.today()
+    problems = collect()
+    noted = [p for p in problems if p["note"]]
+    out = ["# INDEX", "", f"_`./scripts/index`로 생성됨. 직접 수정하지 마세요. ({today})_", ""]
+    boj = sum(p["platform"] == "BOJ" for p in problems)
+    out += [f"총 {len(problems)}문제 (백준 {boj}, 프로그래머스 {len(problems) - boj}) · 노트 {len(noted)}개", ""]
+
+    out += ["## 복습 예정", ""]
+    due = sorted((p for p in noted if p["note"]["review"]), key=lambda p: p["note"]["review"])
+    if due:
+        out += ["| 날짜 | 문제 | 난이도 | 개인 태그 | 노트 |", "|---|---|---|---|---|"]
+        for p in due:
+            d = p["note"]["review"]
+            mark = " ⚠️" if d < today else (" ⬅️ 오늘" if d == today else "")
+            out.append(f"| {d}{mark} | {link(p)} | {p['grade']} | {', '.join(p['note']['tags'])} | {note_link(p)} |")
+    else:
+        out.append("_없음_")
+    out.append("")
+
+    def grouped(title, key_fn):
+        buckets = {}
+        for p in problems:
+            for k in key_fn(p):
+                buckets.setdefault(k, []).append(p)
+        lines = [f"## {title}", ""]
+        if not buckets:
+            return lines + ["_없음_", ""]
+        for k in sorted(buckets, key=lambda k: (-len(buckets[k]), k)):
+            items = sorted(buckets[k], key=group_order)
+            lines.append(f"<details><summary><b>{k}</b> ({len(items)})</summary>\n")
+            lines += [f"- {link(p)} · {p['grade']} · {note_link(p)}" for p in items]
+            lines += ["", "</details>", ""]
+        return lines
+
+    out += grouped("개인 태그별", lambda p: p["note"]["tags"] if p["note"] else [])
+    out += grouped("알고리즘별", lambda p: p["algos"] or ["(분류 없음)"])
+    out += ["## 난이도별", ""]
+    if problems:
+        out += ["| 플랫폼 | 난이도 | 문제 | 노트 |", "|---|---|---|---|"]
+        for p in sorted(problems, key=group_order):
+            out.append(f"| {p['platform']} | {p['grade']} | {link(p)} | {note_link(p)} |")
+    else:
+        out.append("_없음_")
+    out.append("")
+
+    (ROOT / "INDEX.md").write_text("\n".join(out), encoding="utf-8")
+    print(f"INDEX.md: {len(problems)} problems, {len(noted)} notes, {len(due)} scheduled reviews")
+
+
+if __name__ == "__main__":
+    main()

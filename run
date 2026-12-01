@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Usage: ./run <boj|prg> <problem-id>
+# Compiles with the judge's language level and checks every sample:
+#   inN.txt -> stdin, compared with outN.txt
+#   no inN.txt -> run once without stdin, compared with out.txt if present
+set -uo pipefail
+cd "$(dirname "$0")"
+
+JAVA_RELEASE="${JAVA_RELEASE:-11}"
+
+platform="${1:-}"; id="${2:-}"
+if [[ -z "$platform" || -z "$id" ]]; then
+  echo "usage: ./run <boj|prg> <problem-id>" >&2; exit 1
+fi
+dir="workspace/$platform/$id"
+[[ -d "$dir" ]] || { echo "$dir not found (run ./new first)" >&2; exit 1; }
+
+build="$dir/.build"
+rm -rf "$build"; mkdir -p "$build"
+
+if ls "$dir"/*.java >/dev/null 2>&1; then
+  javac --release "$JAVA_RELEASE" -encoding UTF-8 -d "$build" "$dir"/*.java || { echo "COMPILE ERROR"; exit 1; }
+  exec_cmd=(java -cp "$build" Main)
+else
+  echo "no supported source in $dir" >&2; exit 1
+fi
+
+# Judge-style comparison: ignore trailing spaces and trailing blank lines.
+normalize() {
+  sed -e 's/[[:space:]]*$//' "$1" |
+    awk '{ a[NR] = $0 } END { n = NR; while (n > 0 && a[n] == "") n--; for (i = 1; i <= n; i++) print a[i] }'
+}
+
+run_case() { # name stdin expected
+  local name="$1" input="$2" expected="$3" actual="$build/actual.txt" start end ms
+  start=$(python3 -c 'import time;print(int(time.time()*1000))')
+  if [[ -n "$input" ]]; then "${exec_cmd[@]}" < "$input" > "$actual" 2> "$build/err.txt"
+  else "${exec_cmd[@]}" < /dev/null > "$actual" 2> "$build/err.txt"; fi
+  local code=$?
+  end=$(python3 -c 'import time;print(int(time.time()*1000))'); ms=$((end - start))
+  if [[ $code -ne 0 ]]; then
+    echo "[$name] RUNTIME ERROR (exit $code, ${ms}ms)"; sed 's/^/  /' "$build/err.txt"; return 1
+  fi
+  if [[ -z "$expected" || ! -s "$expected" ]]; then
+    echo "[$name] RAN (${ms}ms, no expected output)"; sed 's/^/  /' "$actual"; return 0
+  fi
+  if diff -q <(normalize "$expected") <(normalize "$actual") >/dev/null; then
+    echo "[$name] PASS (${ms}ms)"
+  else
+    echo "[$name] FAIL (${ms}ms)"
+    diff <(normalize "$expected") <(normalize "$actual") | grep -E '^[<>]' | sed 's/^</  expected:/; s/^>/  actual:  /'
+    return 1
+  fi
+}
+
+fail=0; ran=0
+for input in "$dir"/in*.txt; do
+  [[ -e "$input" ]] || continue
+  n="${input##*/in}"; n="${n%.txt}"
+  [[ -s "$input" ]] || { echo "[$n] SKIP (empty input)"; continue; }
+  run_case "$n" "$input" "$dir/out$n.txt" || fail=1
+  ran=1
+done
+if [[ $ran -eq 0 ]]; then
+  run_case "run" "" "$dir/out.txt" || fail=1
+fi
+exit $fail

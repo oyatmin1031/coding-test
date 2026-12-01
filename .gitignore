@@ -1,0 +1,11 @@
+# Local scratch: solutions-in-progress, sample I/O, memos
+workspace/
+
+# Build output
+out/
+*.class
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
