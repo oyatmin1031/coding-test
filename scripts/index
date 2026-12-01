@@ -92,7 +92,7 @@ def main():
     today = datetime.date.today()
     problems = collect()
     noted = [p for p in problems if p["note"]]
-    out = ["# INDEX", "", f"_`./scripts/index`로 생성됨. 직접 수정하지 마세요. ({today})_", ""]
+    out = ["# INDEX", "", f"_`./scripts/index`로 생성한 파일이다. 직접 수정하지 않는다. ({today})_", ""]
     boj = sum(p["platform"] == "BOJ" for p in problems)
     out += [f"총 {len(problems)}문제 (백준 {boj}, 프로그래머스 {len(problems) - boj}) · 노트 {len(noted)}개", ""]
 
